@@ -1,35 +1,13 @@
 #!/usr/bin/env python
 import math
+import json
 import readline
+from argparse import ArgumentParser
 from random import random, randint, choice, shuffle
 
+from ansi_colors import *
 
-# https://gist.github.com/rene-d/9e584a7dd2935d0f461904b9f2950007
-BLACK = "\033[0;30m"
-RED = "\033[0;31m"
-GREEN = "\033[0;32m"
-BROWN = "\033[0;33m"
-BLUE = "\033[0;34m"
-PURPLE = "\033[0;35m"
-CYAN = "\033[0;36m"
-LIGHT_GRAY = "\033[0;37m"
-DARK_GRAY = "\033[1;30m"
-LIGHT_RED = "\033[1;31m"
-LIGHT_GREEN = "\033[1;32m"
-YELLOW = "\033[1;33m"
-LIGHT_BLUE = "\033[1;34m"
-LIGHT_PURPLE = "\033[1;35m"
-LIGHT_CYAN = "\033[1;36m"
-LIGHT_WHITE = "\033[1;37m"
-BOLD = "\033[1m"
-FAINT = "\033[2m"
-ITALIC = "\033[3m"
-UNDERLINE = "\033[4m"
-BLINK = "\033[5m"
-NEGATIVE = "\033[7m"
-CROSSED = "\033[9m"
-RAINBOW = 'rainbow'
-END = "\033[0m"
+
 LIGHT_COLORS = (
     LIGHT_GRAY,
     LIGHT_RED,
@@ -41,6 +19,9 @@ LIGHT_COLORS = (
 )
 
 
+SAVEFILE = 'save.json'
+
+
 def colorprint(color, text):
     if color == RAINBOW:
         rainbow_text = ''
@@ -50,6 +31,10 @@ def colorprint(color, text):
         print(rainbow_text)
     else:
         print(color + text + END)
+
+
+class EndGame(Exception):
+    """When the game should end, raise this!"""
 
 
 class Scenario:
@@ -87,10 +72,17 @@ class Scenario:
         while True:
             colorprint(self.color, text)
             text = input("> ")
-            try:
-                return int(text)
-            except Exception:
-                print("That's not a number!")
+            if text == 'stats':
+                self.game.print_stats()
+            elif text == 'save':
+                self.game.save()
+            elif text in ('quit', 'exit'):
+                raise EndGame()
+            else:
+                try:
+                    return int(text)
+                except Exception:
+                    print("That's not a number!")
 
 
 class MathScenarioMixin:
@@ -132,11 +124,11 @@ class AdditionScenario(MathScenarioMixin, Scenario):
             self.min = randint(50, 250)
             self.max = randint(self.min + 100, 900)
             if self.max > 600:
-                self.bonus = 3
+                self.bonus += 3
             elif self.max > 400:
-                self.bonus = 2
+                self.bonus += 2
             else:
-                self.bonus = 1
+                self.bonus += 1
         self.range = self.max - self.min
         self.title = f"Adding numbers between {self.min} and {self.max}!"
         getnum = lambda: randint(self.min, self.max)
@@ -155,9 +147,9 @@ class MultiplicationScenario(MathScenarioMixin, Scenario):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.easy:
+            getnum = lambda: randint(2, 13)
             if random() < .5:
                 self.title = f"Multiplying numbers by 0, 1, and 2!"
-                getnum = lambda: randint(2, 13)
                 n_cases = randint(4, 6)
                 self.cases = [(getnum(), choice([0, 1, 2])) for i in range(n_cases)]
             else:
@@ -183,7 +175,7 @@ class MultiplicationTableScenario(MathScenarioMixin, Scenario):
         super().__init__(*args, **kwargs)
         self.number = randint(2, 13)
         if self.number >= 12:
-            self.bonus = 3
+            self.bonus += 3
         self.title = f"Multiplication table for {self.number}!"
         self.cases = [(self.number, i + 1) for i in range(13)]
         shuffle(self.cases)
@@ -196,10 +188,17 @@ SCENARIOS = [value for value in globals().values()
 
 
 class Game:
-    def __init__(self):
+    def __init__(self, *, savefile=SAVEFILE):
+        self.savefile = savefile
         self.points = 0
         self.mistakes = 0
+        self.corrects = 0
+        self.scenario = 1
         self.scenarios = [choice(SCENARIOS)(self) for i in range(20)]
+
+    @property
+    def answers(self):
+        return self.corrects + self.mistakes
 
     def start(self):
         print()
@@ -207,21 +206,31 @@ class Game:
 
     def end(self):
         print()
+        print("=" * 80)
+        print("Quitting the game!")
+        print()
+        self.print_stats()
+        print("See you next time :)")
+
+    def win(self):
+        print()
         print("☆ " * 40)
         print("  YOOUU  WIIIIIIIIIIIIIIIIIIIIINNNNN!!!")
         print("☆ " * 40)
         print()
-        print(f"You had {self.points} points and {self.mistakes} mistakes.")
+        self.print_stats()
         print("See you next time :)")
 
     def run(self):
-        for i, scenario in enumerate(self.scenarios):
+        while self.scenario < len(self.scenarios):
+            scenario = self.scenarios[self.scenario]
             print()
             print("-" * 80)
-            print(f"Scenario {i + 1} of {len(self.scenarios)}!")
+            print(f"Scenario {self.scenario} of {len(self.scenarios)}!")
             scenario.start()
             scenario.run()
             scenario.end()
+            self.scenario += 1
 
     def correct(self):
         print("♪ PING POOONG!")
@@ -239,10 +248,56 @@ class Game:
         print(f"The correct answer was: {correct}")
         print(f"You've made {self.mistakes} mistakes so far!")
 
+    def print_stats(self):
+        print(f"You have {self.points} points!")
+        print(f"You've answered {self.answers} questions so far.")
+        if self.answers:
+            print(f"You got {self.corrects} correct, and made {self.mistakes} mistakes.")
+            percent = int(self.corrects / self.answers * 100)
+            print(f"That's {percent}% correct!")
+
+    def save(self):
+        data = {
+            'scenario': self.scenario,
+            'points': self.points,
+            'corrects': self.corrects,
+            'mistakes': self.mistakes,
+        }
+        print(f"Saving to {self.savefile}...")
+        with open(self.savefile, 'w') as file:
+            json.dump(data, file, indent=4)
+        print("OK!")
+
+    def load(self):
+        print(f"Loading from {self.savefile}...")
+        with open(self.savefile, 'r') as file:
+            data = json.load(file)
+        print("OK!")
+        self.scenario = data['scenario']
+        self.points = data['points']
+        self.corrects = data['corrects']
+        self.mistakes = data['mistakes']
+
+
+def parse_args():
+    parser = ArgumentParser()
+    parser.add_argument('--savefile', default=SAVEFILE,
+        help=f"File to save to and load from. Default: {SAVEFILE}")
+    parser.add_argument('--load', default=False, action='store_true',
+        help="Load game (see also: --savefile)")
+    return parser.parse_args()
+
 
 if __name__ == '__main__':
+    args = parse_args()
     readline.parse_and_bind('')
-    game = Game()
+    game = Game(savefile=args.savefile)
     game.start()
-    game.run()
-    game.end()
+    if args.load:
+        game.load()
+    try:
+        game.run()
+    except EndGame:
+        game.end()
+    else:
+        game.win()
