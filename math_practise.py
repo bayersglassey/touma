@@ -68,9 +68,9 @@ class Scenario:
     def run(self):
         pass
 
-    def get_number(self, text):
+    def get_number(self, prompt):
         while True:
-            colorprint(self.color, text)
+            colorprint(self.color, prompt)
             text = input("> ")
             if text == 'stats':
                 self.game.print_stats()
@@ -171,9 +171,19 @@ class MultiplicationTableScenario(MathScenarioMixin, Scenario):
     operator = math.prod
     operator_symbol = '*'
 
+    easy_chance = .1
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.number = randint(2, 13)
+        if self.easy:
+            self.number = choice([2, 10, 11])
+        else:
+            while True:
+                self.number = randint(3, 13)
+                if self.number in (10, 11):
+                    # These ones are easy!
+                    continue
+                break
         if self.number >= 12:
             self.bonus += 3
         self.title = f"Multiplication table for {self.number}!"
@@ -195,6 +205,7 @@ class Game:
         self.corrects = 0
         self.scenario = 1
         self.scenarios = [choice(SCENARIOS)(self) for i in range(20)]
+        self.autosave = True
 
     @property
     def answers(self):
@@ -223,17 +234,24 @@ class Game:
 
     def run(self):
         while self.scenario < len(self.scenarios):
-            scenario = self.scenarios[self.scenario]
-            print()
-            print("-" * 80)
-            print(f"Scenario {self.scenario} of {len(self.scenarios)}!")
-            scenario.start()
-            scenario.run()
-            scenario.end()
-            self.scenario += 1
+            try:
+                scenario = self.scenarios[self.scenario]
+                print()
+                print("-" * 80)
+                print(f"Scenario {self.scenario} of {len(self.scenarios)}!")
+                scenario.start()
+                scenario.run()
+                scenario.end()
+                self.scenario += 1
+            except Exception as ex:
+                if self.autosave and not isinstance(ex, EndGame):
+                    print(f"Caught an exception. Auto-saving!..")
+                    self.save()
+                raise
 
     def correct(self):
         print("♪ PING POOONG!")
+        self.corrects += 1
         self.add_points(1)
 
     def add_points(self, points):

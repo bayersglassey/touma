@@ -304,7 +304,7 @@ class Advent:
                     item = self.location.items[cmd]
                     self.print_item(item)
                     print("You pick it up!")
-                    self.inventory[cmd] = item.invent_cmd
+                    self.inventory[item.invent_cmd] = item
                     item_cmds = [cmd for cmd, item in self.location.items.items()
                         if item is item]
                     for item_cmd in item_cmds:
